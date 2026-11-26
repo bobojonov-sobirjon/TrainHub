@@ -22,6 +22,29 @@ async def client_list_events(
     return SuccessResponse(data=await cal.list_client_events(user.id, date_from, date_to))
 
 
+@client_router.post(
+    "",
+    tags=["Client"],
+    summary="Назначить себе тренировку",
+    description="Соло-событие без тренера (trainer_id = null). Для клиентов без коуча.",
+)
+async def client_create_event(
+    payload: CalendarIn, user: Annotated[UserPublic, Depends(require_client)]
+) -> SuccessResponse[dict]:
+    return SuccessResponse(data=await cal.create_client_event(user.id, payload))
+
+
+@client_router.post(
+    "/{event_id}/cancel",
+    tags=["Client"],
+    summary="Отменить свою соло-тренировку",
+)
+async def client_cancel_event(
+    event_id: int, user: Annotated[UserPublic, Depends(require_client)]
+) -> SuccessResponse[dict]:
+    return SuccessResponse(data=await cal.cancel_client_event(user.id, event_id))
+
+
 @client_router.get("/{event_id}", tags=["Client"], summary="Карточка события клиента")
 async def client_event_detail(
     event_id: int, user: Annotated[UserPublic, Depends(require_client)]

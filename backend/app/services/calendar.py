@@ -97,6 +97,52 @@ async def get_client_event(client_id: int, event_id: int) -> dict:
     return dict(row)
 
 
+async def create_client_event(client_id: int, payload) -> dict:
+    """Self-scheduled solo workout (no trainer). trainer_id stays NULL."""
+    if payload.reminder not in {"none", "1h", "3h", "15m", "1d"}:
+        raise AppError("VALIDATION_ERROR", "Некорректное напоминание", http_status=422)
+    if payload.ends_at <= payload.starts_at:
+        raise AppError("VALIDATION_ERROR", "Окончание должно быть позже начала", http_status=422)
+    duration = int((payload.ends_at - payload.starts_at).total_seconds() // 60)
+    kinds = list(payload.kinds or []) or ["strength"]
+    mode = getattr(payload, "session_mode", None)
+    if mode in {"ordinary", "trial"} and mode not in kinds:
+        kinds = [mode, *kinds]
+    row = await fetchrow(
+        """
+        INSERT INTO calendar_events (
+            trainer_id, client_id, starts_at, ends_at, duration_min, format,
+            kinds, focus_muscles, status, note, reminder, repeat_weekly
+        ) VALUES (NULL,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+        RETURNING id
+        """,
+        client_id,
+        payload.starts_at,
+        payload.ends_at,
+        duration,
+        payload.format or "gym",
+        kinds,
+        payload.focus_muscles or [],
+        payload.status or "scheduled",
+        payload.note,
+        payload.reminder,
+        bool(payload.repeat_weekly),
+    )
+    return await get_client_event(client_id, row["id"])
+
+
+async def cancel_client_event(client_id: int, event_id: int) -> dict:
+    event = await get_client_event(client_id, event_id)
+    if event.get("trainer_id") is not None:
+        raise AppError("FORBIDDEN", "Отменить может только тренер, который назначил занятие", http_status=403)
+    await execute(
+        "UPDATE calendar_events SET status = 'cancelled' WHERE id = $1 AND client_id = $2 AND trainer_id IS NULL",
+        event_id,
+        client_id,
+    )
+    return await get_client_event(client_id, event_id)
+
+
 async def create_event(trainer_id: int, payload) -> dict:
     # Figma reminders: none / 15m / 1h / 1d; legacy 3h still accepted
     if payload.reminder not in {"none", "1h", "3h", "15m", "1d"}:

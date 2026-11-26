@@ -516,14 +516,22 @@ async def add_exercise(
     client_id: int | None = None,
 ) -> dict:
     session = await get_session(session_id, actor_id, is_trainer)
+    participants = {int(c["id"]) for c in session.get("clients") or []}
     if not is_trainer:
         owner = actor_id
     elif client_id is not None:
-        if client_id not in {int(c["id"]) for c in session.get("clients") or []}:
+        if client_id not in participants:
             raise AppError("CLIENT_NOT_IN_SESSION", "Клиент не участвует в этой тренировке", http_status=400)
         owner = client_id
+    elif len(participants) > 1:
+        # Combined workout: every exercise must belong to one client.
+        raise AppError(
+            "CLIENT_REQUIRED",
+            "В групповой тренировке выберите клиента перед добавлением упражнения",
+            http_status=400,
+        )
     else:
-        owner = session.get("lead_client_id")
+        owner = session.get("lead_client_id") or (next(iter(participants)) if participants else None)
     async with transaction() as conn:
         row = await conn.fetchrow(
             """
