@@ -353,6 +353,16 @@ async def get_client(trainer_id: int, link_id: int) -> dict:
         """,
         row["client_id"],
     )
+    # Sparse rows (one field per POST) — take latest non-null weight, not only last row.
+    weight_row = await fetchrow(
+        """
+        SELECT weight_kg FROM body_measurements
+        WHERE client_id = $1 AND weight_kg IS NOT NULL
+        ORDER BY recorded_at DESC
+        LIMIT 1
+        """,
+        row["client_id"],
+    )
     sub = await fetchrow(
         """
         SELECT s.ends_at, s.status, p.code
@@ -374,7 +384,9 @@ async def get_client(trainer_id: int, link_id: int) -> dict:
     data["contraindications"] = [dict(x) for x in limits]
     data["last_measurement"] = dict(last_m) if last_m else None
     data["attendance_30d"] = attendance
-    if last_m and last_m.get("weight_kg") is not None:
+    if weight_row and weight_row.get("weight_kg") is not None:
+        data["weight_kg"] = weight_row["weight_kg"]
+    elif last_m and last_m.get("weight_kg") is not None:
         data["weight_kg"] = last_m["weight_kg"]
     return data
 

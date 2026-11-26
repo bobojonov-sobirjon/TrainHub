@@ -351,6 +351,16 @@ async def get_session(session_id: int, actor_id: int, is_trainer: bool, client_i
         if member is None:
             raise AppError("FORBIDDEN", "Это не ваша тренировка", http_status=403)
     owner = actor_id if not is_trainer else client_id
+    # Group sessions: strict client_id match so shared NULL rows don't leak across clients.
+    participants = await fetch(
+        "SELECT client_id FROM workout_session_clients WHERE session_id = $1",
+        session_id,
+    )
+    multi = len(participants) > 1
+    if owner is not None and multi:
+        owner_clause = "se.client_id = $2"
+    else:
+        owner_clause = f"($2::BIGINT IS NULL OR {owned_by('se', '$2')})"
     exercises = await fetch(
         f"""
         SELECT se.id, se.exercise_id, se.sort_order, se.rest_sec, se.status, se.client_id,
@@ -358,7 +368,7 @@ async def get_session(session_id: int, actor_id: int, is_trainer: bool, client_i
         FROM session_exercises se
         JOIN exercises e ON e.id = se.exercise_id
         WHERE se.session_id = $1
-          AND ($2::BIGINT IS NULL OR {owned_by("se", "$2")})
+          AND {owner_clause}
         ORDER BY se.sort_order, se.id
         """,
         session_id,
