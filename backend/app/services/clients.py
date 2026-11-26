@@ -358,7 +358,7 @@ async def get_client(trainer_id: int, link_id: int) -> dict:
         """
         SELECT weight_kg FROM body_measurements
         WHERE client_id = $1 AND weight_kg IS NOT NULL
-        ORDER BY recorded_at DESC
+        ORDER BY recorded_at DESC, id DESC
         LIMIT 1
         """,
         row["client_id"],
@@ -591,11 +591,18 @@ async def client_stats(trainer_id: int, link_id: int) -> dict:
     )
     last_m = await fetchrow(
         """
-        SELECT recorded_at, weight_kg, body_fat_pct, muscle_mass_kg
-        FROM body_measurements
-        WHERE client_id = $1
-        ORDER BY recorded_at DESC
-        LIMIT 1
+        SELECT
+            (SELECT recorded_at FROM body_measurements
+             WHERE client_id = $1 ORDER BY recorded_at DESC, id DESC LIMIT 1) AS recorded_at,
+            (SELECT weight_kg FROM body_measurements
+             WHERE client_id = $1 AND weight_kg IS NOT NULL
+             ORDER BY recorded_at DESC, id DESC LIMIT 1) AS weight_kg,
+            (SELECT body_fat_pct FROM body_measurements
+             WHERE client_id = $1 AND body_fat_pct IS NOT NULL
+             ORDER BY recorded_at DESC, id DESC LIMIT 1) AS body_fat_pct,
+            (SELECT muscle_mass_kg FROM body_measurements
+             WHERE client_id = $1 AND muscle_mass_kg IS NOT NULL
+             ORDER BY recorded_at DESC, id DESC LIMIT 1) AS muscle_mass_kg
         """,
         client_id,
     )

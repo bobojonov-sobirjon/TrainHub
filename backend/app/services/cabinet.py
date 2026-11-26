@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 from app.core.exceptions import AppError
 from app.db.connection import execute, fetch, fetchrow
@@ -81,11 +81,19 @@ async def home(user_id: int) -> dict:
         "SELECT created_at, weight_goal_kg, height_cm FROM users WHERE id = $1",
         user_id,
     )
+    # Sparse rows (one field per POST) — latest non-null per metric, not only last row.
     last_m = await fetchrow(
         """
-        SELECT weight_kg, body_fat_pct, muscle_mass_kg, recorded_at
-        FROM body_measurements WHERE client_id = $1
-        ORDER BY recorded_at DESC LIMIT 1
+        SELECT
+            (SELECT weight_kg FROM body_measurements
+             WHERE client_id = $1 AND weight_kg IS NOT NULL
+             ORDER BY recorded_at DESC, id DESC LIMIT 1) AS weight_kg,
+            (SELECT body_fat_pct FROM body_measurements
+             WHERE client_id = $1 AND body_fat_pct IS NOT NULL
+             ORDER BY recorded_at DESC, id DESC LIMIT 1) AS body_fat_pct,
+            (SELECT muscle_mass_kg FROM body_measurements
+             WHERE client_id = $1 AND muscle_mass_kg IS NOT NULL
+             ORDER BY recorded_at DESC, id DESC LIMIT 1) AS muscle_mass_kg
         """,
         user_id,
     )
@@ -93,7 +101,7 @@ async def home(user_id: int) -> dict:
         """
         SELECT weight_kg FROM body_measurements
         WHERE client_id = $1 AND weight_kg IS NOT NULL
-        ORDER BY recorded_at ASC LIMIT 1
+        ORDER BY recorded_at ASC, id ASC LIMIT 1
         """,
         user_id,
     )
@@ -102,7 +110,16 @@ async def home(user_id: int) -> dict:
         SELECT recorded_at::date AS date, weight_kg
         FROM body_measurements
         WHERE client_id = $1 AND weight_kg IS NOT NULL
-        ORDER BY recorded_at DESC LIMIT 30
+        ORDER BY recorded_at DESC, id DESC LIMIT 90
+        """,
+        user_id,
+    )
+    # Trainer-set target overrides the user's personal goal when linked.
+    link_goal = await fetchrow(
+        """
+        SELECT target_weight_kg FROM trainer_clients
+        WHERE client_id = $1 AND archived_at IS NULL AND target_weight_kg IS NOT NULL
+        ORDER BY created_at DESC LIMIT 1
         """,
         user_id,
     )
@@ -175,7 +192,8 @@ async def home(user_id: int) -> dict:
     days = 0
     if profile:
         days = max(0, (date.today() - profile["created_at"].date()).days)
-    goal = profile["weight_goal_kg"] if profile else None
+    user_goal = profile["weight_goal_kg"] if profile else None
+    goal = (link_goal["target_weight_kg"] if link_goal else None) or user_goal
     current_w = last_m["weight_kg"] if last_m else None
     start_w = first_m["weight_kg"] if first_m else None
     progress_pct = None
@@ -183,11 +201,24 @@ async def home(user_id: int) -> dict:
     if current_w is not None and goal is not None and start_w is not None and goal != start_w:
         progress_pct = float((current_w - start_w) / (goal - start_w) * 100)
         progress_pct = max(0, min(100, round(progress_pct, 1)))
+    # Delta over actual last 30 days of weight points (not "last N rows").
     if chart:
-        oldest = chart[-1]["weight_kg"]
-        newest = chart[0]["weight_kg"]
-        if oldest is not None and newest is not None:
-            weight_delta_30d = newest - oldest
+        cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+        recent = []
+        for r in reversed(chart):
+            d = r["date"]
+            if hasattr(d, "year"):
+                at = datetime(d.year, d.month, d.day, tzinfo=timezone.utc)
+            else:
+                continue
+            if at >= cutoff:
+                recent.append(r["weight_kg"])
+        if len(recent) >= 2 and recent[0] is not None and recent[-1] is not None:
+            weight_delta_30d = recent[-1] - recent[0]
+        elif len(recent) == 1:
+            weight_delta_30d = 0.0
+    # Keep chart payload to last 30 points for the overview widget.
+    chart = chart[:30]
     unread = await fetchrow(
         "SELECT COUNT(*) AS total FROM notifications WHERE user_id = $1 AND is_read = FALSE",
         user_id,
