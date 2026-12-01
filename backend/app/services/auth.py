@@ -77,33 +77,71 @@ async def _issue_tokens(row: asyncpg.Record, audience: Audience) -> TokenPair:
 
 
 async def register(payload: RegisterRequest) -> TokenPair:
+    existing = None
     if payload.email:
         existing = await fetchrow(sql("auth/get_user_by_email.sql"), payload.email)
-        if existing:
+        if existing and not existing["is_shadow"]:
             raise AppError("EMAIL_TAKEN", "Этот email уже зарегистрирован", http_status=409)
     if payload.phone:
-        existing = await fetchrow(sql("auth/get_user_by_phone.sql"), payload.phone)
-        if existing:
+        by_phone = await fetchrow(sql("auth/get_user_by_phone.sql"), payload.phone)
+        if by_phone and not by_phone["is_shadow"]:
             raise AppError("PHONE_TAKEN", "Этот телефон уже зарегистрирован", http_status=409)
+        if existing is None:
+            existing = by_phone
+        elif by_phone and by_phone["id"] != existing["id"]:
+            raise AppError(
+                "VALIDATION_ERROR",
+                "Email и телефон принадлежат разным пользователям",
+                http_status=422,
+            )
 
     password = hash_password(payload.password)
     try:
         async with transaction() as conn:
-            user = await conn.fetchrow(
-                sql("auth/insert_user.sql"),
-                payload.email,
-                payload.phone,
-                password,
-                payload.first_name.strip(),
-                payload.last_name.strip(),
-                payload.gender,
-                payload.birth_date,
-            )
-            await conn.execute(sql("auth/insert_role.sql"), user["id"], payload.role)
+            if existing and existing["is_shadow"]:
+                # Trainer-created shadow client claims the account on real register.
+                await conn.execute(
+                    """
+                    UPDATE users
+                    SET password_hash = $2,
+                        first_name = $3,
+                        last_name = $4,
+                        email = COALESCE($5, email),
+                        phone = COALESCE($6, phone),
+                        gender = COALESCE($7, gender),
+                        birth_date = COALESCE($8, birth_date),
+                        is_shadow = FALSE,
+                        updated_at = NOW()
+                    WHERE id = $1
+                    """,
+                    existing["id"],
+                    password,
+                    payload.first_name.strip(),
+                    payload.last_name.strip(),
+                    payload.email,
+                    payload.phone,
+                    payload.gender,
+                    payload.birth_date,
+                )
+                await conn.execute(sql("auth/insert_role.sql"), existing["id"], payload.role)
+                user_id = existing["id"]
+            else:
+                user = await conn.fetchrow(
+                    sql("auth/insert_user.sql"),
+                    payload.email,
+                    payload.phone,
+                    password,
+                    payload.first_name.strip(),
+                    payload.last_name.strip(),
+                    payload.gender,
+                    payload.birth_date,
+                )
+                await conn.execute(sql("auth/insert_role.sql"), user["id"], payload.role)
+                user_id = user["id"]
     except asyncpg.UniqueViolationError:
         raise AppError("USER_EXISTS", "Пользователь уже существует", http_status=409) from None
 
-    created = await get_user_by_id(user["id"])
+    created = await get_user_by_id(user_id)
     return await _issue_tokens(created, AUD_APP)
 
 
