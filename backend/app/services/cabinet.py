@@ -268,14 +268,25 @@ async def measurements(user_id: int) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def _avg_side(left, right):
+    if left is not None and right is not None:
+        return round((float(left) + float(right)) / 2, 1)
+    return left if left is not None else right
+
+
 async def add_own_measurement(user_id: int, payload: MeasurementIn) -> dict:
+    thigh = payload.thigh_cm or _avg_side(payload.thigh_left_cm, payload.thigh_right_cm)
+    calf = payload.calf_cm or _avg_side(payload.calf_left_cm, payload.calf_right_cm)
+    forearm = payload.forearm_cm or _avg_side(payload.forearm_left_cm, payload.forearm_right_cm)
     row = await fetchrow(
         """
         INSERT INTO body_measurements (
             client_id, recorded_by, weight_kg, body_fat_pct, muscle_mass_kg, water_pct,
             chest_cm, back_cm, waist_cm, hips_cm, thigh_cm, calf_cm, neck_cm, shoulders_cm,
-            arm_cm, arm_left_cm, arm_right_cm, forearm_cm
-        ) VALUES ($1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+            arm_cm, arm_left_cm, arm_right_cm, forearm_cm,
+            forearm_left_cm, forearm_right_cm, thigh_left_cm, thigh_right_cm,
+            calf_left_cm, calf_right_cm
+        ) VALUES ($1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
         RETURNING id
         """,
         user_id,
@@ -287,14 +298,20 @@ async def add_own_measurement(user_id: int, payload: MeasurementIn) -> dict:
         payload.back_cm,
         payload.waist_cm,
         payload.hips_cm,
-        payload.thigh_cm,
-        payload.calf_cm,
+        thigh,
+        calf,
         payload.neck_cm,
         payload.shoulders_cm,
         payload.arm_cm,
         payload.arm_left_cm,
         payload.arm_right_cm,
-        payload.forearm_cm,
+        forearm,
+        payload.forearm_left_cm,
+        payload.forearm_right_cm,
+        payload.thigh_left_cm,
+        payload.thigh_right_cm,
+        payload.calf_left_cm,
+        payload.calf_right_cm,
     )
     return {"id": row["id"]}
 

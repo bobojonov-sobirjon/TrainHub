@@ -49,6 +49,12 @@ MEASUREMENT_METRICS = {
     "arm_left_cm",
     "arm_right_cm",
     "forearm_cm",
+    "forearm_left_cm",
+    "forearm_right_cm",
+    "thigh_left_cm",
+    "thigh_right_cm",
+    "calf_left_cm",
+    "calf_right_cm",
 }
 
 SESSION_SORT = {

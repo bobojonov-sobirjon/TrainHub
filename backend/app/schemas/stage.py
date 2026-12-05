@@ -88,13 +88,19 @@ class MeasurementIn(BaseModel):
     waist_cm: Decimal | None = Field(default=None, description="Талия, см", examples=["82.0"])
     hips_cm: Decimal | None = Field(default=None, description="Бёдра, см", examples=["96.0"])
     thigh_cm: Decimal | None = Field(default=None, description="Бедро, см", examples=["58.0"])
+    thigh_left_cm: Decimal | None = Field(default=None, description="Бедро левое, см", examples=["58.0"])
+    thigh_right_cm: Decimal | None = Field(default=None, description="Бедро правое, см", examples=["58.5"])
     calf_cm: Decimal | None = Field(default=None, description="Икра, см", examples=["38.0"])
+    calf_left_cm: Decimal | None = Field(default=None, description="Икра левая, см", examples=["38.0"])
+    calf_right_cm: Decimal | None = Field(default=None, description="Икра правая, см", examples=["38.5"])
     neck_cm: Decimal | None = Field(default=None, description="Шея, см", examples=["38.0"])
     shoulders_cm: Decimal | None = Field(default=None, description="Плечи, см", examples=["118.0"])
     arm_cm: Decimal | None = Field(default=None, description="Рука, см (общее)", examples=["36.0"])
     arm_left_cm: Decimal | None = Field(default=None, description="Бицепс левый, см", examples=["37.0"])
     arm_right_cm: Decimal | None = Field(default=None, description="Бицепс правый, см", examples=["37.5"])
     forearm_cm: Decimal | None = Field(default=None, description="Предплечье, см", examples=["29.0"])
+    forearm_left_cm: Decimal | None = Field(default=None, description="Предплечье левое, см", examples=["29.0"])
+    forearm_right_cm: Decimal | None = Field(default=None, description="Предплечье правое, см", examples=["29.5"])
 
 
 class ClientManualIn(BaseModel):

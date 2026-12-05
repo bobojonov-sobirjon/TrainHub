@@ -436,7 +436,15 @@ async def get_session(session_id: int, actor_id: int, is_trainer: bool, client_i
     data["exercises_count"] = len(items)
     participants = await fetch(
         """
-        SELECT u.id, u.first_name, u.last_name, u.avatar_url
+        SELECT u.id, u.first_name, u.last_name, u.avatar_url,
+               COALESCE((
+                   SELECT array_agg(ci.text ORDER BY ci.id)
+                   FROM trainer_clients tc
+                   JOIN contraindications ci ON ci.trainer_client_id = tc.id
+                   WHERE tc.client_id = u.id
+                     AND tc.trainer_id = $3
+                     AND tc.archived_at IS NULL
+               ), '{}'::text[]) AS contraindications
         FROM users u
         WHERE u.id IN (
             SELECT client_id FROM workout_session_clients WHERE session_id = $1
@@ -447,8 +455,17 @@ async def get_session(session_id: int, actor_id: int, is_trainer: bool, client_i
         """,
         session_id,
         data.get("lead_client_id"),
+        data.get("trainer_id"),
     )
-    data["clients"] = [dict(p) for p in participants]
+    clients = []
+    for p in participants:
+        row = dict(p)
+        raw = row.get("contraindications") or []
+        if isinstance(raw, str):
+            raw = [raw] if raw else []
+        row["contraindications"] = [str(x) for x in raw if x]
+        clients.append(row)
+    data["clients"] = clients
     return data
 
 

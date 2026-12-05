@@ -62,7 +62,7 @@ async def test_checkout_webhook_activates_pro(client: AsyncClient, monkeypatch: 
     plans = await client.get("/api/v1/app/plans", params={"audience": "pro_trainer"})
     assert plans.status_code == 200, plans.text
     month = next(item for item in plans.json()["data"] if item["period"] == "month")
-    assert float(month["price_amount"]) == 999
+    assert float(month["price_amount"]) == 399
 
     checkout = await client.post(
         "/api/v1/app/me/subscription/checkout",

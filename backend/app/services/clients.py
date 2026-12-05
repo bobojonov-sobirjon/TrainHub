@@ -286,14 +286,25 @@ async def add_manual(trainer_id: int, payload: ClientManualIn) -> dict:
     return await get_client(trainer_id, link_id)
 
 
+def _avg_side(left, right):
+    if left is not None and right is not None:
+        return round((float(left) + float(right)) / 2, 1)
+    return left if left is not None else right
+
+
 async def _insert_measurement(conn, client_id: int, recorded_by: int, m: MeasurementIn) -> None:
+    thigh = m.thigh_cm or _avg_side(m.thigh_left_cm, m.thigh_right_cm)
+    calf = m.calf_cm or _avg_side(m.calf_left_cm, m.calf_right_cm)
+    forearm = m.forearm_cm or _avg_side(m.forearm_left_cm, m.forearm_right_cm)
     await conn.execute(
         """
         INSERT INTO body_measurements (
             client_id, recorded_by, weight_kg, body_fat_pct, muscle_mass_kg, water_pct,
             chest_cm, back_cm, waist_cm, hips_cm, thigh_cm, calf_cm, neck_cm, shoulders_cm,
-            arm_cm, arm_left_cm, arm_right_cm, forearm_cm
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+            arm_cm, arm_left_cm, arm_right_cm, forearm_cm,
+            forearm_left_cm, forearm_right_cm, thigh_left_cm, thigh_right_cm,
+            calf_left_cm, calf_right_cm
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
         """,
         client_id,
         recorded_by,
@@ -305,14 +316,20 @@ async def _insert_measurement(conn, client_id: int, recorded_by: int, m: Measure
         m.back_cm,
         m.waist_cm,
         m.hips_cm,
-        m.thigh_cm,
-        m.calf_cm,
+        thigh,
+        calf,
         m.neck_cm,
         m.shoulders_cm,
         m.arm_cm,
         m.arm_left_cm,
         m.arm_right_cm,
-        m.forearm_cm,
+        forearm,
+        m.forearm_left_cm,
+        m.forearm_right_cm,
+        m.thigh_left_cm,
+        m.thigh_right_cm,
+        m.calf_left_cm,
+        m.calf_right_cm,
     )
 
 
@@ -427,13 +444,18 @@ async def archive_client(trainer_id: int, link_id: int) -> None:
 
 async def add_measurement(trainer_id: int, link_id: int, payload: MeasurementIn) -> dict:
     card = await get_client(trainer_id, link_id)
+    thigh = payload.thigh_cm or _avg_side(payload.thigh_left_cm, payload.thigh_right_cm)
+    calf = payload.calf_cm or _avg_side(payload.calf_left_cm, payload.calf_right_cm)
+    forearm = payload.forearm_cm or _avg_side(payload.forearm_left_cm, payload.forearm_right_cm)
     await execute(
         """
         INSERT INTO body_measurements (
             client_id, recorded_by, weight_kg, body_fat_pct, muscle_mass_kg, water_pct,
             chest_cm, back_cm, waist_cm, hips_cm, thigh_cm, calf_cm, neck_cm, shoulders_cm,
-            arm_cm, arm_left_cm, arm_right_cm, forearm_cm
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+            arm_cm, arm_left_cm, arm_right_cm, forearm_cm,
+            forearm_left_cm, forearm_right_cm, thigh_left_cm, thigh_right_cm,
+            calf_left_cm, calf_right_cm
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
         """,
         card["client_id"],
         trainer_id,
@@ -445,14 +467,20 @@ async def add_measurement(trainer_id: int, link_id: int, payload: MeasurementIn)
         payload.back_cm,
         payload.waist_cm,
         payload.hips_cm,
-        payload.thigh_cm,
-        payload.calf_cm,
+        thigh,
+        calf,
         payload.neck_cm,
         payload.shoulders_cm,
         payload.arm_cm,
         payload.arm_left_cm,
         payload.arm_right_cm,
-        payload.forearm_cm,
+        forearm,
+        payload.forearm_left_cm,
+        payload.forearm_right_cm,
+        payload.thigh_left_cm,
+        payload.thigh_right_cm,
+        payload.calf_left_cm,
+        payload.calf_right_cm,
     )
     return await get_client(trainer_id, link_id)
 
