@@ -207,6 +207,17 @@ async def add_manual(trainer_id: int, payload: ClientManualIn) -> dict:
             if existing_id:
                 user_id = existing_id
                 await conn.execute(sql("auth/insert_role.sql"), user_id, "client")
+                # Manual add: fill gender for shadow / empty profiles so list filters work.
+                if gender:
+                    await conn.execute(
+                        """
+                        UPDATE users
+                        SET gender = $2
+                        WHERE id = $1 AND (gender IS NULL OR is_shadow = TRUE)
+                        """,
+                        user_id,
+                        gender,
+                    )
             else:
                 user = await conn.fetchrow(
                     sql("auth/insert_user.sql"),
