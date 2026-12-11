@@ -64,6 +64,8 @@ export const adminApi = {
   subscriptions: (query: Query) => getData<Page<Record<string, unknown>>>("/subscriptions", query),
   subscription: (id: number) => getData<Record<string, unknown>>(`/subscriptions/${id}`),
   plans: () => getData<Record<string, unknown>[]>("/plans"),
+  grantSubscription: (payload: { user_id: number; plan_id: number; days?: number | null }) =>
+    api.post("/subscriptions/grant", payload),
   faq: () => getData<Record<string, unknown>[]>("/faq"),
   faqItem: (id: number) => getData<Record<string, unknown>>(`/faq/${id}`),
   createFaq: (payload: Record<string, unknown>) => api.post("/faq", payload),

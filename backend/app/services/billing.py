@@ -392,6 +392,74 @@ async def admin_subscription(subscription_id: int) -> dict:
     return dict(row)
 
 
+async def admin_grant_subscription(user_id: int, plan_id: int, days: int | None = None) -> dict:
+    """Manually grant PRO (or any plan) without payment — admin tool."""
+    user = await fetchrow("SELECT id, is_active, is_blocked FROM users WHERE id = $1", user_id)
+    if user is None:
+        raise AppError("USER_NOT_FOUND", "Пользователь не найден", http_status=404)
+    if user["is_blocked"]:
+        raise AppError("USER_BLOCKED", "Пользователь заблокирован", http_status=422)
+
+    plan = await _plan(plan_id)
+    now = datetime.now(UTC)
+    if days is not None and days > 0:
+        ends = now + timedelta(days=days)
+    else:
+        ends = now + _period_delta(plan["period"])
+
+    async with transaction() as conn:
+        # End any overlapping active sub for the same audience.
+        await conn.execute(
+            """
+            UPDATE subscriptions
+            SET status = 'expired', auto_renew = FALSE, cancel_at_period_end = TRUE
+            WHERE user_id = $1 AND audience = $2 AND status = 'active'
+            """,
+            user_id,
+            plan["audience"],
+        )
+        sub = await conn.fetchrow(
+            """
+            INSERT INTO subscriptions (user_id, plan_id, audience, status, starts_at, ends_at, auto_renew)
+            VALUES ($1, $2, $3, 'active', $4, $5, FALSE)
+            RETURNING id
+            """,
+            user_id,
+            plan_id,
+            plan["audience"],
+            now,
+            ends,
+        )
+        event_id = f"admin_grant_{uuid4().hex}"
+        pay = await conn.fetchrow(
+            """
+            INSERT INTO payments (user_id, subscription_id, amount, currency, status, provider_event_id, paid_at, provider, plan_id)
+            VALUES ($1, $2, $3, $4, 'paid', $5, $6, 'admin', $7)
+            RETURNING id
+            """,
+            user_id,
+            sub["id"],
+            Decimal("0"),
+            plan["currency"],
+            event_id,
+            now,
+            plan_id,
+        )
+
+    return {
+        "subscription_id": sub["id"],
+        "payment_id": pay["id"],
+        "user_id": user_id,
+        "plan_id": plan_id,
+        "plan_code": plan["code"],
+        "audience": plan["audience"],
+        "status": "active",
+        "starts_at": now,
+        "ends_at": ends,
+        "provider": "admin",
+    }
+
+
 async def payment_receipt(user_id: int, payment_id: int) -> dict:
     row = await fetchrow(
         """

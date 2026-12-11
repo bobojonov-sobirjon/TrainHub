@@ -1,14 +1,25 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "../api/resources";
 import { DetailLayout } from "../components/DetailLayout";
 import { IconBlock, IconBtn, IconCheck, IconUnlock } from "../components/IconBtn";
 import { Notice } from "../components/Notice";
+import { Select } from "../components/Select";
 import { Badge, BoolBadge, InfoGrid, Section } from "../components/Ui";
 import { apiError } from "../lib/apiError";
 import { dash, formatDate, formatDateTime, formatMoney, initials, labelOf, personName } from "../lib/format";
 import { GENDER_LABELS, ROLE_LABELS, SUB_STATUS_LABELS } from "../lib/options";
+
+function planLabel(plan: Record<string, unknown>) {
+  const audience = String(plan.audience ?? "");
+  const period = String(plan.period ?? "");
+  const code = String(plan.code ?? "");
+  const who = audience.includes("trainer") ? "Тренер" : audience.includes("client") ? "Клиент" : audience;
+  const when = period === "year" ? "1 год" : period === "month" ? "1 месяц" : period;
+  const price = formatMoney(plan.price_amount);
+  return `${who} PRO · ${when} (${price}) · ${code}`;
+}
 
 export function UserDetailPage() {
   const { id } = useParams();
@@ -16,10 +27,17 @@ export function UserDetailPage() {
   const queryClient = useQueryClient();
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [planId, setPlanId] = useState("");
+  const [days, setDays] = useState("");
+  const [granting, setGranting] = useState(false);
   const { data, isLoading, error: loadError } = useQuery({
     queryKey: ["admin-user", userId],
     queryFn: () => adminApi.user(userId),
     enabled: Number.isFinite(userId),
+  });
+  const { data: plans } = useQuery({
+    queryKey: ["admin-plans"],
+    queryFn: () => adminApi.plans(),
   });
 
   const profile = (data?.trainer_profile ?? null) as Record<string, unknown> | null;
@@ -27,6 +45,14 @@ export function UserDetailPage() {
   const roles = Array.isArray(data?.roles) ? data.roles.map((item) => String(item)) : [];
   const isTrainer = roles.includes("trainer");
   const fullName = data ? personName(data.first_name, data.last_name) : "Пользователь";
+  const planOptions = useMemo(() => {
+    const list = (plans ?? []) as Record<string, unknown>[];
+    const preferred = isTrainer
+      ? list.filter((p) => String(p.audience).includes("trainer"))
+      : list.filter((p) => String(p.audience).includes("client"));
+    const source = preferred.length > 0 ? preferred : list;
+    return source.map((p) => ({ value: String(p.id), label: planLabel(p) }));
+  }, [plans, isTrainer]);
 
   async function toggleBlock() {
     if (!data) return;
@@ -51,6 +77,31 @@ export function UserDetailPage() {
       setSuccess(profile?.is_verified ? "Верификация снята" : "Тренер верифицирован");
     } catch (err) {
       setError(apiError(err, "Не удалось изменить верификацию"));
+    }
+  }
+
+  async function grantPro() {
+    if (!planId) {
+      setError("Выберите тариф PRO");
+      return;
+    }
+    setError("");
+    setSuccess("");
+    setGranting(true);
+    try {
+      const customDays = days.trim() ? Number(days) : null;
+      await adminApi.grantSubscription({
+        user_id: userId,
+        plan_id: Number(planId),
+        days: customDays && Number.isFinite(customDays) && customDays > 0 ? customDays : null,
+      });
+      await queryClient.invalidateQueries({ queryKey: ["admin-user", userId] });
+      setSuccess("PRO подписка выдана");
+      setDays("");
+    } catch (err) {
+      setError(apiError(err, "Не удалось выдать PRO"));
+    } finally {
+      setGranting(false);
     }
   }
 
@@ -162,6 +213,35 @@ export function UserDetailPage() {
               ["Автопродление", <BoolBadge key="renew" value={subscription.auto_renew} />],
             ]}
           />
+        </Section>
+      ) : null}
+      {data ? (
+        <Section title="Выдать PRO">
+          <div className="stack-form" style={{ maxWidth: 420 }}>
+            <label>
+              <span className="field-title">Тариф</span>
+              <Select
+                value={planId}
+                onChange={setPlanId}
+                options={planOptions}
+                placeholder="Выберите тариф"
+              />
+            </label>
+            <label>
+              <span className="field-title">Срок, дней (необязательно)</span>
+              <input
+                type="number"
+                min={1}
+                max={3650}
+                placeholder="По умолчанию — период тарифа"
+                value={days}
+                onChange={(e) => setDays(e.target.value)}
+              />
+            </label>
+            <button type="button" disabled={granting || !planId} onClick={() => void grantPro()}>
+              {granting ? "Выдаём..." : "Выдать PRO"}
+            </button>
+          </div>
         </Section>
       ) : null}
     </DetailLayout>
