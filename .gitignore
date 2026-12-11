@@ -18,3 +18,5 @@ backend/media/
 backend/firebase-sa.json
 backend/.firebase.env.fragment
 backend/secrets/
+backend/.env
+admin-panel/.env
